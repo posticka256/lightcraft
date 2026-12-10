@@ -822,7 +822,7 @@ fn run_curve_import_refuses_hostile_files_without_hanging() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let big = dir.join("big.lccurve");
-    std::fs::File::create(&big).unwrap().set_len(2 << 20).unwrap();
+    std::fs::File::create(&big).unwrap().set_len((64 << 20) + 1).unwrap();
     let mut paths = vec![big.to_string_lossy().to_string()];
     // A device exists only on unix; extending with an option keeps `paths` mutated on every platform.
     paths.extend(cfg!(unix).then(|| "/dev/zero".to_string()));

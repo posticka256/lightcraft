@@ -122,8 +122,10 @@ pub fn specs() -> Vec<CommandSpec> {
 pub const CURVE_PRESET_EXT: &str = "lccurve";
 /// `format` tag of an exported curve-preset file.
 const FILE_FORMAT: &str = "lightcraft.curvePresets";
-/// Most bytes `curve.importPresets` reads from one file (a file of curve presets is a few KB).
-pub(crate) const MAX_PRESET_FILE: u64 = 1 << 20;
+/// Most bytes `curve.importPresets` reads from one file. A preset with four 10-point curves takes about
+/// 3 KB in the file `curve.exportPresets` writes, so a backup of [`MAX_CURVE_PRESETS`] presets is a few MB:
+/// the cap leaves room for that and for curves with many more points.
+pub(crate) const MAX_PRESET_FILE: u64 = 64 << 20;
 /// Most user curve presets kept; an import past it is reported as failed.
 pub(crate) const MAX_CURVE_PRESETS: usize = 1000;
 
@@ -307,7 +309,7 @@ pub fn to_file(presets: &[CurvePreset]) -> String {
 /// Why a curve-preset file couldn't be read.
 fn read_error(e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::InvalidData {
-        format!("too large for a point curve preset file (at most {} KB)", MAX_PRESET_FILE / 1024)
+        format!("too large for a point curve preset file (at most {} MB)", MAX_PRESET_FILE >> 20)
     } else {
         e.to_string()
     }
