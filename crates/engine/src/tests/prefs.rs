@@ -366,6 +366,33 @@ fn curve_import_refuses_a_file_over_its_cap() {
     assert!(!why.is_empty() && !why.contains("not a curve preset file"), "refused for its size, before parsing: {r}");
 }
 
+/// Issue #5411: a file `curve.exportPresets` writes from a full list of presets imports again (a backup of
+/// the user's presets can be restored).
+#[test]
+fn curve_presets_exported_at_the_preset_cap_import_again() {
+    use crate::cmd::curves::{CurvePreset, MAX_CURVE_PRESETS};
+    let dir = Scratch::new("curve-backup");
+    let curve: Vec<[f64; 2]> = (0..10).map(|i| [i as f64 / 9.0, (i as f64 / 9.0).powf(0.8)]).collect();
+    let mut s = Session::new().with_fs();
+    s.curve_presets = (0..MAX_CURVE_PRESETS)
+        .map(|i| CurvePreset {
+            name: format!("preset {i}"),
+            master: curve.clone(),
+            red: curve.clone(),
+            green: curve.clone(),
+            blue: curve.clone(),
+            builtin: false,
+        })
+        .collect();
+    let file = dir.0.join("backup.lccurve");
+    let r = s.execute("curve.exportPresets", &json!({"path": file.to_string_lossy()})).unwrap();
+    assert_eq!(r["count"], MAX_CURVE_PRESETS, "{r}");
+    let mut fresh = Session::new().with_fs();
+    let r = fresh.execute("curve.importPresets", &json!({"path": file.to_string_lossy()})).unwrap();
+    assert!(r["failed"].as_array().unwrap().is_empty(), "{} bytes: {}", std::fs::metadata(&file).unwrap().len(), r["failed"]);
+    assert_eq!(fresh.curve_presets.len(), MAX_CURVE_PRESETS);
+}
+
 /// A file of many presets can't grow the user's presets without bound: the ones past the cap fail.
 #[test]
 fn curve_import_keeps_at_most_the_preset_cap() {
