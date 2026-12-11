@@ -1856,6 +1856,49 @@ fn a_photo_converted_to_dng_is_not_reported_as_changed_on_disk() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Convert to DNG of a photo with no content hash on record (a Lightroom photo imported while its file was offline)
+/// keeps the record that it was searched for faces: a size update under an unknown hash would read as a new file,
+/// and the search would bring back faces the user deleted.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn converting_a_photo_without_a_content_hash_to_dng_keeps_its_face_search() {
+    let dir = temp_dir("todng-nohash");
+    let raw = dir.join("shot.nef");
+    std::fs::write(&raw, synthetic_dng_with(None, Default::default())).unwrap();
+    let mut s = Session::new().with_fs();
+    let real = s.media.file_probe.clone().unwrap();
+    s.media.file_probe = Some(std::sync::Arc::new(move |path: &str| {
+        let mut info = real(path)?;
+        if path.to_ascii_lowercase().ends_with(".nef") {
+            info.format = "NEF".into();
+        }
+        Ok(info)
+    }));
+    s.execute("library.import", &json!({"paths": [raw.to_string_lossy()]})).unwrap();
+    let id = s.catalog.photos().next().unwrap().id;
+    // as a Lightroom photo imported offline: no hash, no size on record
+    let p = s.catalog.photo(id).unwrap().clone();
+    s.catalog
+        .apply(lightcraft_catalog::Op::SetContent {
+            id,
+            width: p.width,
+            height: p.height,
+            file_size: 0,
+            content_hash: None,
+            preview_only: p.preview_only.clone(),
+            preview_checked: p.preview_checked.clone(),
+        })
+        .unwrap();
+    s.faces.scanned.insert(id.0);
+    s.execute("library.select", &json!({"ids": [id.0]})).unwrap();
+    let r = s.execute("photo.convertToDng", &json!({})).unwrap();
+    assert_eq!(r["converted"].as_array().unwrap().len(), 1, "{r}");
+    assert!(s.faces.scanned.contains(id.0), "still searched");
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(s.faces.scanned.contains(id.0), "still searched after undo");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Edit in External Editor (engine half): a 16-bit TIFF `-Edit` copy with the edits, next to
 /// the original, added and stacked on top of it; a second one doesn't overwrite the first.
 #[test]
