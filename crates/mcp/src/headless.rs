@@ -118,8 +118,9 @@ impl Headless {
         if cancelled {
             return Err("cancelled".into());
         }
-        // a batch where every photo failed is no success, however many photos it reports (issue #5413)
-        if files.len() > 1 && files.iter().all(|f| f.get("error").is_some()) {
+        // an export where every photo failed is no success, however many photos it reports (issue #5413); one photo
+        // stops at its error in `run_batch` already, this covers it all the same
+        if !files.is_empty() && files.iter().all(|f| f.get("error").is_some()) {
             let (file, error) = (files[0]["file"].as_str().unwrap_or_default(), files[0]["error"].as_str().unwrap_or_default());
             // (most errors already start with the file)
             let first = if error.contains(file) { error.to_string() } else { format!("{file}: {error}") };
@@ -386,6 +387,39 @@ mod tests {
         let e = r.expect_err("every photo failed");
         assert!(e.contains("failed (2)") && e.contains("one.png"), "{e}");
         assert!(!output.join("one.png").exists() && !output.join("two.png").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A one-photo export whose photo fails is an error too, for `ids` with one photo and for the active photo.
+    #[test]
+    fn a_headless_export_of_one_photo_that_fails_is_an_error() {
+        let base = std::env::temp_dir().join(format!("lc-mcp-one-failed-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (source, output) = (base.join("source"), base.join("output"));
+        std::fs::create_dir_all(&source).unwrap();
+        let mut h = Headless::demo();
+        let img = lightcraft_raster::Rgba8 { width: 8, height: 8, data: vec![[20, 3, 9, 255]; 64] };
+        let png = lightcraft_codecs::encode_png(&lightcraft_codecs::EncodeImage::rgba8(&img), &lightcraft_codecs::EncodeMeta::default()).unwrap();
+        let path = source.join("gone.png");
+        std::fs::write(&path, &png).unwrap();
+        let r = crate::call_tool(&mut h, "import", &json!({"paths": [path.to_string_lossy()]}));
+        assert!(!r.is_error, "{r:?}");
+        let id = h.session.catalog.photos().find(|p| p.file_name == "gone.png").unwrap().id.0;
+        std::fs::remove_file(&path).unwrap();
+
+        for params in [json!({"ids": [id]}), json!({"id": id})] {
+            let mut params = params;
+            params["dir"] = json!(output.to_string_lossy());
+            params["longEdge"] = json!(32);
+            params["format"] = json!("png");
+            let r = h.call("app.export", params.clone());
+            let e = r.expect_err("the one photo failed");
+            assert!(e.contains("gone.png"), "{params}: {e}");
+        }
+        let r = crate::call_tool(&mut h, "export", &json!({"ids": [id], "dir": output.to_string_lossy(), "longEdge": 32}));
+        assert!(r.is_error, "{r:?}");
+        assert!(!output.join("gone.png").exists());
 
         let _ = std::fs::remove_dir_all(&base);
     }
