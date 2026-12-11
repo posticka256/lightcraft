@@ -259,9 +259,11 @@ fn stack_on_top(s: &mut Session, copy: u64, original: u64) {
 }
 
 /// The op that records `file_size` as `ph`'s file's length, everything else about its content kept, or `None` when it
-/// already is.
+/// already is. Also `None` for a photo with no content hash on record (a Lightroom photo imported while offline): an
+/// update under an unknown hash reads as a new file and drops its face search, and with no size on record either a
+/// folder scan doesn't compare its length.
 fn size_op(ph: &lightcraft_catalog::Photo, file_size: u64) -> Option<Op> {
-    (ph.file_size != file_size).then(|| Op::SetContent {
+    (ph.file_size != file_size && ph.content_hash.is_some()).then(|| Op::SetContent {
         id: ph.id,
         width: ph.width,
         height: ph.height,
